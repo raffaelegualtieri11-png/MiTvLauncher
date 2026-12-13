@@ -1,5 +1,6 @@
 package com.custom.mitvlauncher
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
@@ -13,6 +14,8 @@ import android.media.tv.TvContract
 import android.media.tv.TvInputManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -49,30 +52,55 @@ data class AppEntry(
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: LauncherPrefs
+    private lateinit var aiClient: GeminiAiClient
     private var server: RemoteServer? = null
     private var serverPort = 8080
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var wallpaperView: ImageView
+    private lateinit var futuristicHudView: FuturisticHudView
     private lateinit var drawingCanvas: DrawingCanvasView
+    private lateinit var festiveBorderView: FestiveBorderView
+    private lateinit var hudLayout: LinearLayout
+
     private lateinit var analogClock: AnalogClockView
     private lateinit var dateText: TextView
-    private lateinit var remoteBadgeText: TextView
+    private lateinit var taglineText: TextView
+    private lateinit var telemetryText: TextView
     private lateinit var clearBtn: TextView
+    private lateinit var xmasChip: TextView
     private lateinit var favContainer: LinearLayout
     private lateinit var topButtonsRow: LinearLayout
-    private lateinit var overlayContainer: FrameLayout
 
+    private lateinit var aiCard: LinearLayout
+    private lateinit var aiCardTitle: TextView
+    private lateinit var aiCardBody: TextView
+
+    private lateinit var overlayContainer: FrameLayout
     private var currentOverlay: View? = null
     private var cachedApps: List<AppEntry> = emptyList()
+    private var zenMode = false
+
+    private val fxHandler = Handler(Looper.getMainLooper())
+    private var fxRunning = false
+    private val fxTick = object : Runnable {
+        override fun run() {
+            if (!fxRunning) return
+            futuristicHudView.stepAnimation()
+            festiveBorderView.stepPhysics(0.033f)
+            fxHandler.postDelayed(this, 33L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = LauncherPrefs(this)
+        aiClient = GeminiAiClient(prefs)
         buildRootUi()
         loadInstalledApps()
         applyWallpaper()
         applyThemeToUi()
+        applyFxToggles()
         renderFavorites()
         startRemoteServer()
     }
@@ -81,12 +109,12 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         DrawingStore.isHomeActive = true
         analogClock.startClock()
-        updateDateLabel()
-        updateRemoteUrlBadge()
+        startFxLoop()
+        updateDateAndTelemetry()
         loadInstalledApps()
         renderFavorites()
         updateClearButtonVisibility()
-        if (currentOverlay == null && favContainer.childCount > 0) {
+        if (currentOverlay == null && !zenMode && favContainer.childCount > 0) {
             favContainer.getChildAt(0)?.requestFocus()
         }
     }
@@ -95,17 +123,39 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         DrawingStore.isHomeActive = false
         analogClock.stopClock()
+        stopFxLoop()
     }
 
     override fun onDestroy() {
+        stopFxLoop()
         server?.stop()
+        aiClient.shutdown()
         super.onDestroy()
     }
 
+    private fun startFxLoop() {
+        if (fxRunning) return
+        fxRunning = true
+        fxHandler.post(fxTick)
+    }
+
+    private fun stopFxLoop() {
+        fxRunning = false
+        fxHandler.removeCallbacks(fxTick)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (zenMode) {
+            setZenMode(false)
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (currentOverlay != null) {
                 closeOverlay()
+                return true
+            }
+            if (aiCard.visibility == View.VISIBLE) {
+                aiCard.visibility = View.GONE
                 return true
             }
             return true
@@ -120,10 +170,14 @@ class MainActivity : AppCompatActivity() {
                 val srv = RemoteServer(
                     context = applicationContext,
                     prefs = prefs,
-                    onCanvasChanged = {
+                    aiClient = aiClient,
+                    onCanvasChanged = { nx, ny, color ->
                         runOnUiThread {
                             drawingCanvas.invalidate()
                             updateClearButtonVisibility()
+                            if (nx != null && ny != null && color != null) {
+                                festiveBorderView.triggerInteraction(nx, ny, color, burstCount = 5)
+                            }
                         }
                     },
                     onThemeChanged = {
@@ -136,12 +190,21 @@ class MainActivity : AppCompatActivity() {
                     onWallpaperChanged = {
                         runOnUiThread { applyWallpaper() }
                     },
+                    onFxSettingsChanged = {
+                        runOnUiThread { applyFxToggles() }
+                    },
+                    onAiMessage = { title, text ->
+                        runOnUiThread { showAiHudCard(title, text) }
+                    },
+                    onZenToggle = { enabled ->
+                        runOnUiThread { setZenMode(enabled) }
+                    },
                     port = p
                 )
                 srv.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true)
                 server = srv
                 serverPort = p
-                updateRemoteUrlBadge()
+                updateDateAndTelemetry()
                 return
             } catch (_: Exception) {
                 // try next port
@@ -168,7 +231,8 @@ class MainActivity : AppCompatActivity() {
         }
         rootFrame.addView(wallpaperView)
 
-        val vignette = View(this).apply {
+        // Cinematic dark vignette for futuristic contrast
+        rootFrame.addView(View(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -176,15 +240,23 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(
-                    Color.argb(115, 10, 5, 20),
-                    Color.argb(25, 10, 5, 20),
-                    Color.argb(165, 10, 5, 20)
+                    Color.argb(128, 8, 3, 18),
+                    Color.argb(35, 8, 3, 18),
+                    Color.argb(185, 8, 3, 18)
                 )
             )
-        }
-        rootFrame.addView(vignette)
+        })
 
-        // LAYER 1: Live remote drawing canvas DIRECTLY on the wallpaper
+        // LAYER 1: Sci-Fi Holographic HUD Background FX
+        futuristicHudView = FuturisticHudView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        rootFrame.addView(futuristicHudView)
+
+        // LAYER 2: Live Remote Neon Drawing Canvas directly on wallpaper
         drawingCanvas = DrawingCanvasView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -193,14 +265,14 @@ class MainActivity : AppCompatActivity() {
         }
         rootFrame.addView(drawingCanvas)
 
-        // LAYER 2: Main HUD
-        val hud = LinearLayout(this).apply {
+        // LAYER 3: Main Futuristic HUD
+        hudLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
-            setPadding(dp(30), dp(24), dp(30), dp(22))
+            setPadding(dp(28), dp(26), dp(28), dp(20))
         }
 
         val topRow = LinearLayout(this).apply {
@@ -212,6 +284,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Left: Numbered Futuristic Analog Clock + Date
         val clockBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -222,39 +295,48 @@ class MainActivity : AppCompatActivity() {
         }
 
         analogClock = AnalogClockView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(112), dp(112))
+            layoutParams = LinearLayout.LayoutParams(dp(122), dp(122))
         }
         clockBox.addView(analogClock)
 
         dateText = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(6), 0, 0)
-            setShadowLayer(4f, 0f, 2f, Color.BLACK)
+            setPadding(0, dp(4), 0, 0)
+            setShadowLayer(5f, 0f, 2f, Color.BLACK)
         }
         clockBox.addView(dateText)
         topRow.addView(clockBox)
 
         topRow.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            layoutParams = LinearLayout.LayoutParams(dp(14), 1)
         })
 
+        // Right: Futuristic Action Deck + Tagline + Live Telemetry
         val rightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(
+                0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                1f
             )
+        }
+
+        val topScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
         }
 
         topButtonsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(4))
         }
 
-        clearBtn = createActionChip("Pulisci") {
+        clearBtn = createHudChip("Pulisci") {
             DrawingStore.clear()
             drawingCanvas.invalidate()
             updateClearButtonVisibility()
@@ -262,12 +344,20 @@ class MainActivity : AppCompatActivity() {
         clearBtn.visibility = View.GONE
         topButtonsRow.addView(clearBtn)
 
-        topButtonsRow.addView(createActionChip("Sfondo") {
+        topButtonsRow.addView(createHudChip("AI Hub") {
+            showAiHubOverlay()
+        })
+
+        topButtonsRow.addView(createHudChip("Disegna (QR)") {
+            showRemoteQrOverlay()
+        })
+
+        topButtonsRow.addView(createHudChip("Sfondo") {
             prefs.cycleWallpaper()
             applyWallpaper()
         })
 
-        topButtonsRow.addView(createActionChip("Tema") {
+        topButtonsRow.addView(createHudChip("Tema") {
             val preset = prefs.cycleThemePreset()
             applyThemeToUi()
             applyWallpaper()
@@ -275,53 +365,115 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Tema: ${preset.name}", Toast.LENGTH_SHORT).show()
         })
 
-        topButtonsRow.addView(createActionChip("Disegna (QR)") {
-            showRemoteQrOverlay()
+        xmasChip = createHudChip("Natale") {
+            prefs.setChristmasEnabled(!prefs.isChristmasEnabled())
+            applyFxToggles()
+        }
+        topButtonsRow.addView(xmasChip)
+
+        topButtonsRow.addView(createHudChip("Zen") {
+            setZenMode(true)
         })
 
-        topButtonsRow.addView(createActionChip("Ingressi") {
+        topButtonsRow.addView(createHudChip("Ingressi") {
             showInputsOverlay()
         })
 
-        topButtonsRow.addView(createActionChip("Tutte le App") {
+        topButtonsRow.addView(createHudChip("App") {
             showAllAppsOverlay()
         })
 
-        topButtonsRow.addView(createActionChip("Impostazioni") {
+        topButtonsRow.addView(createHudChip("Setup") {
             openSystemSettings()
         })
 
-        rightCol.addView(topButtonsRow)
+        topScroll.addView(topButtonsRow)
+        rightCol.addView(topScroll)
 
-        remoteBadgeText = TextView(this).apply {
-            setTextColor(Color.argb(215, 255, 255, 255))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(8), dp(8), dp(4), 0)
+        taglineText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(6), dp(6), dp(4), 0)
             setShadowLayer(4f, 0f, 1f, Color.BLACK)
         }
-        rightCol.addView(remoteBadgeText)
+        rightCol.addView(taglineText)
+
+        telemetryText = TextView(this).apply {
+            setTextColor(Color.argb(205, 225, 235, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(6), dp(2), dp(4), 0)
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
+        }
+        rightCol.addView(telemetryText)
 
         topRow.addView(rightCol)
-        hud.addView(topRow)
+        hudLayout.addView(topRow)
 
-        // Open middle area for live remote drawings directly on the wallpaper
-        hud.addView(View(this).apply {
+        // Middle Area: Open Wallpaper for Live Drawings + Floating Holographic AI Card (hidden until invoked)
+        val middleBox = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
-        })
-
-        val favHeader = TextView(this).apply {
-            text = "App Preferite"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(4), 0, 0, dp(8))
-            setShadowLayer(5f, 0f, 2f, Color.BLACK)
         }
-        hud.addView(favHeader)
+
+        aiCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                dp(540),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.END
+            ).apply {
+                setMargins(0, dp(8), dp(8), dp(8))
+            }
+        }
+
+        val aiHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        aiCardTitle = TextView(this).apply {
+            text = "AI COPILOT"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.MONOSPACE
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        aiHeaderRow.addView(aiCardTitle)
+
+        val closeAiHint = TextView(this).apply {
+            text = "[Indietro chiude]"
+            setTextColor(Color.argb(175, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        }
+        aiHeaderRow.addView(closeAiHint)
+        aiCard.addView(aiHeaderRow)
+
+        aiCardBody = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setPadding(0, dp(6), 0, 0)
+            setLineSpacing(4f, 1.05f)
+        }
+        aiCard.addView(aiCardBody)
+
+        middleBox.addView(aiCard)
+        hudLayout.addView(middleBox)
+
+        // Bottom Section: Favorites Dock with 3D Glossy Logos (same bottom position!)
+        val favHeader = TextView(this).apply {
+            text = "APP PREFERITE // 3D DOCK"
+            setTextColor(Color.argb(235, 255, 255, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(6), 0, 0, dp(6))
+            setShadowLayer(6f, 0f, 2f, Color.BLACK)
+        }
+        hudLayout.addView(favHeader)
 
         val favScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -336,16 +488,25 @@ class MainActivity : AppCompatActivity() {
         favContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(dp(6), dp(8), dp(6), dp(8))
             clipChildren = false
             clipToPadding = false
         }
         favScroll.addView(favContainer)
-        hud.addView(favScroll)
+        hudLayout.addView(favScroll)
 
-        rootFrame.addView(hud)
+        rootFrame.addView(hudLayout)
 
-        // LAYER 3: Full-screen modal container
+        // LAYER 4: Interactive Christmas Border Overlay (frames the whole screen!)
+        festiveBorderView = FestiveBorderView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
+        rootFrame.addView(festiveBorderView)
+
+        // LAYER 5: Full-screen modal overlays (AI Hub, All Apps, QR Code, Inputs)
         overlayContainer = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
@@ -358,21 +519,21 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootFrame)
     }
 
-    private fun createActionChip(label: String, onClick: () -> Unit): TextView {
+    private fun createHudChip(label: String, onClick: () -> Unit): TextView {
         val btn = TextView(this).apply {
             text = label
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             isFocusable = true
             isFocusableInTouchMode = false
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(11), dp(7), dp(11), dp(7))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                setMargins(dp(4), 0, dp(4), 0)
+                setMargins(dp(3), 0, dp(3), 0)
             }
             setOnClickListener { onClick() }
         }
@@ -380,32 +541,45 @@ class MainActivity : AppCompatActivity() {
         btn.setOnFocusChangeListener { v, hasFocus ->
             applyChipBackground(v as TextView, hasFocus)
             v.animate()
-                .scaleX(if (hasFocus) 1.08f else 1f)
-                .scaleY(if (hasFocus) 1.08f else 1f)
+                .scaleX(if (hasFocus) 1.09f else 1f)
+                .scaleY(if (hasFocus) 1.09f else 1f)
                 .setDuration(110)
                 .start()
+            if (hasFocus) {
+                festiveBorderView.triggerInteraction(0.65f, 0.08f, prefs.getTheme().accent, burstCount = 2)
+            }
         }
         return btn
     }
 
     private fun applyChipBackground(view: TextView, focused: Boolean) {
         val t = prefs.getTheme()
-        val gd = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
+        view.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
             if (focused) {
-                setColor(t.primary)
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(t.primary, t.secondary)
                 setStroke(dp(2), t.accent)
             } else {
-                setColor(Color.argb(175, 24, 14, 42))
-                setStroke(dp(1), Color.argb(120, Color.red(t.secondary), Color.green(t.secondary), Color.blue(t.secondary)))
+                setColor(Color.argb(170, 18, 10, 36))
+                setStroke(dp(1), Color.argb(135, Color.red(t.primary), Color.green(t.primary), Color.blue(t.primary)))
             }
         }
-        view.background = gd
     }
 
     private fun applyThemeToUi() {
         val t = prefs.getTheme()
         analogClock.updateTheme(t)
+        futuristicHudView.updateTheme(t)
+        festiveBorderView.updateTheme(t)
+        taglineText.text = prefs.getAiTagline()
+        taglineText.setTextColor(t.accent)
+        aiCardTitle.setTextColor(t.accent)
+        aiCard.background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(Color.argb(225, 16, 8, 34))
+            setStroke(dp(2), t.primary)
+        }
         for (i in 0 until topButtonsRow.childCount) {
             val child = topButtonsRow.getChildAt(i)
             if (child is TextView) {
@@ -414,13 +588,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyFxToggles() {
+        val xmas = prefs.isChristmasEnabled()
+        val hud = prefs.isHudFxEnabled()
+        festiveBorderView.setFestiveEnabled(xmas)
+        futuristicHudView.setFxEnabled(hud)
+        xmasChip.text = if (xmas) "Natale: ON" else "Natale: OFF"
+    }
+
+    private fun setZenMode(enabled: Boolean) {
+        zenMode = enabled
+        server?.zenModeActive = enabled
+        hudLayout.animate()
+            .alpha(if (enabled) 0f else 1f)
+            .setDuration(240)
+            .withEndAction {
+                hudLayout.visibility = if (enabled) View.INVISIBLE else View.VISIBLE
+            }
+            .start()
+        if (enabled) {
+            Toast.makeText(this, "Modalità Zen attiva — premi qualsiasi tasto per tornare al menu", Toast.LENGTH_SHORT).show()
+        } else {
+            hudLayout.visibility = View.VISIBLE
+            if (favContainer.childCount > 0) favContainer.getChildAt(0)?.requestFocus()
+        }
+    }
+
+    private fun showAiHudCard(title: String, body: String) {
+        if (zenMode) setZenMode(false)
+        aiCardTitle.text = title
+        aiCardBody.text = body
+        aiCard.visibility = View.VISIBLE
+        aiCard.alpha = 0f
+        aiCard.translationX = dp(24).toFloat()
+        aiCard.animate().alpha(1f).translationX(0f).setDuration(220).start()
+        festiveBorderView.triggerInteraction(0.75f, 0.45f, prefs.getTheme().accent, burstCount = 10)
+    }
+
     private fun applyWallpaper() {
         val wpId = prefs.getCurrentWallpaper()
         val t = prefs.getTheme()
         if (wpId.startsWith("file:")) {
             val file = File(prefs.wallpapersDir, wpId.removePrefix("file:"))
             if (file.exists()) {
-                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                val bmp = decodeSampledBitmap(file.absolutePath, 1920, 1080)
                 if (bmp != null) {
                     wallpaperView.background = null
                     wallpaperView.setImageBitmap(bmp)
@@ -430,6 +641,15 @@ class MainActivity : AppCompatActivity() {
         }
         wallpaperView.setImageDrawable(null)
         val gradient = when (wpId) {
+            "builtin:cyber_nebula" -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#0B041A"),
+                    blendDark(t.secondary, 0.85f),
+                    blendDark(t.primary, 0.45f),
+                    Color.parseColor("#070212")
+                )
+            )
             "builtin:violet_night" -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.parseColor("#140726"), t.secondary, Color.parseColor("#0A0414"))
@@ -440,18 +660,33 @@ class MainActivity : AppCompatActivity() {
             )
             "builtin:midnight_minimal" -> GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#161925"), Color.parseColor("#0B0C10"))
+                intArrayOf(Color.parseColor("#141828"), Color.parseColor("#08090F"))
             )
             else -> GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.parseColor("#1A082E"),
-                    t.secondary,
-                    blendDark(t.primary, 0.55f)
-                )
+                intArrayOf(Color.parseColor("#1A082E"), t.secondary, blendDark(t.primary, 0.55f))
             )
         }
         wallpaperView.background = gradient
+    }
+
+    /** Memory-safe RGB_565 bitmap decoder to protect 2GB RAM on Xiaomi Mi TV 4S. */
+    private fun decodeSampledBitmap(path: String, reqW: Int, reqH: Int): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, opts)
+            var sample = 1
+            while (opts.outWidth / sample > reqW || opts.outHeight / sample > reqH) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(path, decodeOpts)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun blendDark(color: Int, factor: Float): Int {
@@ -461,22 +696,29 @@ class MainActivity : AppCompatActivity() {
         return Color.rgb(r, g, b)
     }
 
-    private fun updateDateLabel() {
+    private fun updateDateAndTelemetry() {
         val fmt = SimpleDateFormat("EEE d MMM", Locale.ITALIAN)
         dateText.text = fmt.format(Date()).replaceFirstChar { it.uppercase() }
+
+        val ip = getLocalIpAddress()
+        val ipStr = if (ip != null) "http://$ip:$serverPort" else "Offline"
+
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        val ramStr = if (am != null) {
+            am.getMemoryInfo(mi)
+            val freeMb = mi.availMem / (1024 * 1024)
+            "RAM libera: ${freeMb}MB"
+        } else {
+            ""
+        }
+
+        val aiMode = if (prefs.getGeminiApiKey().isNotBlank()) "AI: Cloud" else "AI: Locale"
+        telemetryText.text = "$ipStr  •  $aiMode  •  $ramStr"
     }
 
     private fun updateClearButtonVisibility() {
         clearBtn.visibility = if (DrawingStore.hasContent()) View.VISIBLE else View.GONE
-    }
-
-    private fun updateRemoteUrlBadge() {
-        val ip = getLocalIpAddress()
-        remoteBadgeText.text = if (ip != null) {
-            "Lavagna: http://$ip:$serverPort"
-        } else {
-            "Rete locale non rilevata"
-        }
     }
 
     private fun loadInstalledApps() {
@@ -544,83 +786,111 @@ class MainActivity : AppCompatActivity() {
         val favs = resolveFavoriteEntries()
         if (favs.isEmpty()) {
             val hint = TextView(this).apply {
-                text = "Apri 'Tutte le App' e tieni premuto OK su un'app per aggiungerla ai Preferiti."
+                text = "Apri 'App' e tieni premuto OK su un'app per aggiungerla al Dock 3D."
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             }
             favContainer.addView(hint)
             return
         }
 
-        favs.forEach { entry ->
-            favContainer.addView(createAppCard(entry, isFavoriteRow = true))
+        favs.forEachIndexed { index, entry ->
+            favContainer.addView(createAppCard(entry, isFavoriteRow = true, indexInRow = index, totalInRow = favs.size))
         }
     }
 
-    private fun createAppCard(entry: AppEntry, isFavoriteRow: Boolean): View {
-        val cardW = if (isFavoriteRow) dp(164) else dp(142)
-        val cardH = if (isFavoriteRow) dp(104) else dp(96)
+    private fun createAppCard(entry: AppEntry, isFavoriteRow: Boolean, indexInRow: Int = 0, totalInRow: Int = 5): View {
+        val cardW = if (isFavoriteRow) dp(168) else dp(142)
+        val cardH = if (isFavoriteRow) dp(112) else dp(96)
+        val theme = prefs.getTheme()
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             isFocusable = true
             isFocusableInTouchMode = false
-            setPadding(dp(8), dp(8), dp(8), dp(6))
+            cameraDistance = 9000f * resources.displayMetrics.density
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(cardW, cardH).apply {
-                setMargins(dp(6), dp(6), dp(6), dp(6))
+                setMargins(dp(7), dp(6), dp(7), dp(6))
             }
         }
 
-        if (entry.banner != null) {
-            val bannerImg = ImageView(this).apply {
-                setImageDrawable(entry.banner)
-                scaleType = ImageView.ScaleType.CENTER_CROP
+        if (isFavoriteRow) {
+            // Custom 3D Glossy Extruded Logo View!
+            val logo3D = AppLogo3DView(this).apply {
+                configure(entry.packageName, entry.label, entry.icon, entry.banner, theme)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     0,
                     1f
                 )
             }
-            card.addView(bannerImg)
+            card.addView(logo3D)
         } else {
-            val iconImg = ImageView(this).apply {
-                setImageDrawable(entry.icon)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+            if (entry.banner != null) {
+                card.addView(ImageView(this).apply {
+                    setImageDrawable(entry.banner)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                })
+            } else {
+                card.addView(ImageView(this).apply {
+                    setImageDrawable(entry.icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                })
             }
-            card.addView(iconImg)
         }
 
         val title = TextView(this).apply {
             text = entry.label
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.DEFAULT_BOLD
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER
-            setPadding(dp(4), dp(4), dp(4), 0)
+            setPadding(dp(4), dp(2), dp(4), 0)
+            setShadowLayer(4f, 0f, 1f, Color.BLACK)
         }
         card.addView(title)
+
+        // Neon holographic focus under-bar
+        val glowBar = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(3)).apply {
+                topMargin = dp(3)
+            }
+            background = GradientDrawable().apply {
+                cornerRadius = dp(3).toFloat()
+                setColor(theme.accent)
+            }
+            alpha = 0f
+        }
+        card.addView(glowBar)
 
         applyCardStyle(card, false)
         card.setOnFocusChangeListener { v, hasFocus ->
             applyCardStyle(v, hasFocus)
+            glowBar.animate().alpha(if (hasFocus) 1f else 0f).setDuration(140).start()
             v.animate()
-                .scaleX(if (hasFocus) 1.08f else 1f)
-                .scaleY(if (hasFocus) 1.08f else 1f)
-                .setDuration(120)
+                .scaleX(if (hasFocus) 1.11f else 1f)
+                .scaleY(if (hasFocus) 1.11f else 1f)
+                .translationY(if (hasFocus) -dp(6).toFloat() else 0f)
+                .rotationX(if (hasFocus) 7f else 0f)
+                .setDuration(150)
                 .start()
+            if (hasFocus && isFavoriteRow) {
+                val nx = ((indexInRow + 0.5f) / totalInRow.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                festiveBorderView.triggerInteraction(nx, 0.88f, prefs.getTheme().primary, burstCount = 3)
+            }
         }
 
-        card.setOnClickListener {
-            launchApp(entry.packageName)
-        }
+        card.setOnClickListener { launchApp(entry.packageName) }
 
         card.setOnLongClickListener {
             val added = prefs.toggleFavorite(entry.packageName)
-            val msg = if (added) "${entry.label} aggiunta alla Home" else "${entry.label} rimossa dalla Home"
+            val msg = if (added) "${entry.label} aggiunta al Dock 3D" else "${entry.label} rimossa dal Dock 3D"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             renderFavorites()
             true
@@ -632,13 +902,17 @@ class MainActivity : AppCompatActivity() {
     private fun applyCardStyle(view: View, focused: Boolean) {
         val t = prefs.getTheme()
         view.background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(18).toFloat()
             if (focused) {
-                setColor(Color.argb(235, 36, 18, 60))
-                setStroke(dp(3), t.accent)
+                orientation = GradientDrawable.Orientation.TL_BR
+                colors = intArrayOf(
+                    Color.argb(235, 42, 18, 74),
+                    Color.argb(240, 22, 10, 44)
+                )
+                setStroke(dp(2), t.accent)
             } else {
-                setColor(Color.argb(170, 22, 14, 38))
-                setStroke(dp(1), Color.argb(110, Color.red(t.primary), Color.green(t.primary), Color.blue(t.primary)))
+                setColor(Color.argb(155, 16, 10, 32))
+                setStroke(dp(1), Color.argb(115, Color.red(t.primary), Color.green(t.primary), Color.blue(t.primary)))
             }
         }
     }
@@ -667,9 +941,109 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showAiHubOverlay() {
+        val panel = createOverlayShell("AI HUB FUTURISTICO // GEMINI COPILOT")
+        val statusInfo = TextView(this).apply {
+            val hasKey = prefs.getGeminiApiKey().isNotBlank()
+            text = if (hasKey) {
+                "Google Gemini Cloud attivo. Scegli un comando rapido col telecomando oppure scrivi prompt liberi dal telefono."
+            } else {
+                "Modalità AI Locale attiva. Per sbloccare risposte AI illimitate, incolla una chiave gratuita Google Gemini dalla pagina web del telefono."
+            }
+            setTextColor(Color.argb(220, 235, 240, 255))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, 0, 0, dp(12))
+        }
+        panel.addView(statusInfo)
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        fun addAiAction(label: String, action: () -> Unit): TextView {
+            val btn = createHudChip(label) {
+                closeOverlay()
+                action()
+            }
+            (btn.layoutParams as LinearLayout.LayoutParams).apply {
+                width = LinearLayout.LayoutParams.MATCH_PARENT
+                setMargins(0, dp(5), 0, dp(5))
+            }
+            btn.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            btn.setPadding(dp(16), dp(11), dp(16), dp(11))
+            list.addView(btn)
+            return btn
+        }
+
+        val first = addAiAction("Consigliami un film o una serie per stasera (Netflix / Prime)") {
+            showAiHudCard("AI COPILOT // RICERCA FILM...", "Elaborazione consigli cinematografici in corso...")
+            aiClient.askAsync("CONSIGLI SERATA", "Suggerisci 3 film o serie TV imperdibili da guardare stasera su Netflix o Prime Video con 1 frase ciascuno.") { res ->
+                runOnUiThread { showAiHudCard(res.title, res.text) }
+            }
+        }
+
+        addAiAction("Genera un Tema Futuristico AI a sorpresa (Colori + Tagline)") {
+            showAiHudCard("AI THEME ENGINE", "Generazione nuova atmosfera futuristica...")
+            aiClient.generateThemeAsync("Futuristico sci-fi elegante natalizio") { res ->
+                runOnUiThread {
+                    prefs.setTheme(res.colors)
+                    prefs.setAiTagline(res.tagline)
+                    applyThemeToUi()
+                    applyWallpaper()
+                    renderFavorites()
+                    showAiHudCard("NUOVO TEMA AI", res.tagline)
+                }
+            }
+        }
+
+        addAiAction("Suggerisci vibe musicale per Spotify") {
+            showAiHudCard("AI DJ // SPOTIFY", "Creazione suggerimento musicale...")
+            aiClient.askAsync("AI DJ", "Suggerisci 2 generi o atmosfere musicali perfette da mettere su Spotify in salotto adesso.") { res ->
+                runOnUiThread { showAiHudCard(res.title, res.text) }
+            }
+        }
+
+        addAiAction("Curiosità spaziale o futuristica del giorno") {
+            showAiHudCard("AI SCIENCE", "Caricamento curiosità...")
+            aiClient.askAsync("CURIOSITÀ DEL GIORNO", "Racconta una curiosità affascinante sullo spazio, la tecnologia o il futuro in massimo 3 righe.") { res ->
+                runOnUiThread { showAiHudCard(res.title, res.text) }
+            }
+        }
+
+        addAiAction("Scrivi un augurio natalizio luminoso sullo sfondo") {
+            val item = DrawTextItem(
+                id = "xmas_${System.currentTimeMillis()}",
+                text = "Buone Feste!",
+                x = 0.5f,
+                y = 0.42f,
+                color = prefs.getTheme().accent,
+                colorHex = prefs.getTheme().accentHex,
+                sizeRatio = 0.085f
+            )
+            DrawingStore.addText(item)
+            drawingCanvas.invalidate()
+            updateClearButtonVisibility()
+            festiveBorderView.triggerInteraction(0.5f, 0.42f, prefs.getTheme().accent, burstCount = 16)
+        }
+
+        addAiAction("Attiva / Disattiva Effetti HUD Olografici") {
+            prefs.setHudFxEnabled(!prefs.isHudFxEnabled())
+            applyFxToggles()
+        }
+
+        val aiScroll = ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        }
+        aiScroll.addView(list)
+        panel.addView(aiScroll)
+        openOverlay(panel, first)
+    }
+
     private fun showAllAppsOverlay() {
         loadInstalledApps()
-        val panel = createOverlayShell("Tutte le App  (tieni premuto OK per aggiungere/rimuovere dalla Home)")
+        val panel = createOverlayShell("TUTTE LE APP  (tieni premuto OK per fissare nel Dock 3D)")
 
         val scroll = ScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -698,10 +1072,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showInputsOverlay() {
-        val panel = createOverlayShell("Ingressi TV & HDMI")
+        val panel = createOverlayShell("INGRESSI TV, HDMI & RETE")
         val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(12), dp(8), dp(12))
+            setPadding(dp(8), dp(10), dp(8), dp(10))
         }
 
         var firstBtn: View? = null
@@ -714,7 +1088,7 @@ class MainActivity : AppCompatActivity() {
 
         for (info in inputs) {
             val label = (info.loadCustomLabel(this) ?: info.loadLabel(this))?.toString() ?: info.id
-            val btn = createActionChip(label) {
+            val btn = createHudChip(label) {
                 try {
                     val uri = TvContract.buildChannelUriForPassthroughInput(info.id)
                     startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -728,7 +1102,7 @@ class MainActivity : AppCompatActivity() {
             list.addView(btn)
         }
 
-        val liveTvBtn = createActionChip("Live TV / Canali") {
+        val liveTvBtn = createHudChip("Live TV / Canali") {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("content://android.media.tv/channel")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 closeOverlay()
@@ -740,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
         if (firstBtn == null) firstBtn = liveTvBtn
         list.addView(liveTvBtn)
 
-        val wifiBtn = createActionChip("Impostazioni Wi-Fi / Rete") {
+        val wifiBtn = createHudChip("Impostazioni Rete / Wi-Fi") {
             try {
                 startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 closeOverlay()
@@ -757,13 +1131,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun showRemoteQrOverlay() {
         val ip = getLocalIpAddress()
-        val url = if (ip != null) "http://$ip:$serverPort" else "Collega la TV al Wi-Fi"
-        val panel = createOverlayShell("Disegna sullo sfondo dal telefono")
+        val url = if (ip != null) "http://$ip:$serverPort" else "Collega la TV alla rete locale"
+        val panel = createOverlayShell("CONTROLLO REMOTO, LAVAGNA NEON & AI")
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(16), dp(20), dp(16), dp(20))
+            setPadding(dp(16), dp(18), dp(16), dp(18))
         }
 
         if (ip != null) {
@@ -772,24 +1146,24 @@ class MainActivity : AppCompatActivity() {
                 setImageBitmap(qrBmp)
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 setBackgroundColor(Color.WHITE)
-                layoutParams = LinearLayout.LayoutParams(dp(230), dp(230))
+                layoutParams = LinearLayout.LayoutParams(dp(225), dp(225))
             }
             content.addView(qrView)
         }
 
         val info = TextView(this).apply {
-            text = "1. Collega il telefono allo stesso Wi-Fi della TV.\n\n" +
+            text = "1. Collega il telefono alla stessa rete di casa della TV.\n\n" +
                 "2. Inquadra il QR Code o apri nel browser:\n$url\n\n" +
-                "3. Disegna o scrivi direttamente sullo sfondo della Home, carica sfondi preferiti o cambia i colori del tema.\n\n" +
+                "3. Disegna col pennello Neon sullo sfondo (le luci natalizie reagiscono al tuo tratto!), invia prompt AI, carica sfondi o cambia tema.\n\n" +
                 "(Premi Indietro per chiudere)"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            setPadding(dp(28), 0, dp(12), 0)
-            layoutParams = LinearLayout.LayoutParams(dp(430), LinearLayout.LayoutParams.WRAP_CONTENT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setPadding(dp(26), 0, dp(12), 0)
+            layoutParams = LinearLayout.LayoutParams(dp(440), LinearLayout.LayoutParams.WRAP_CONTENT)
         }
         content.addView(info)
 
-        val closeBtn = createActionChip("Chiudi") { closeOverlay() }
+        val closeBtn = createHudChip("Chiudi") { closeOverlay() }
         panel.addView(content)
         panel.addView(closeBtn)
         openOverlay(panel, closeBtn)
@@ -801,23 +1175,23 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(28), dp(22), dp(28), dp(22))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(242, 18, 10, 32))
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.argb(244, 14, 7, 28))
                 setStroke(dp(2), t.primary)
             }
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
             ).apply {
-                setMargins(dp(40), dp(30), dp(40), dp(30))
+                setMargins(dp(40), dp(32), dp(40), dp(32))
             }
         }
 
         val header = TextView(this).apply {
             text = titleText
             setTextColor(t.accent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            typeface = Typeface.DEFAULT_BOLD
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.MONOSPACE
             setPadding(0, 0, 0, dp(10))
         }
         wrapper.addView(header)
@@ -826,7 +1200,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openOverlay(view: View, focusTarget: View?) {
         overlayContainer.removeAllViews()
-        overlayContainer.setBackgroundColor(Color.argb(175, 0, 0, 0))
+        overlayContainer.setBackgroundColor(Color.argb(180, 0, 0, 0))
         overlayContainer.addView(view)
         overlayContainer.visibility = View.VISIBLE
         currentOverlay = view
@@ -866,7 +1240,7 @@ class MainActivity : AppCompatActivity() {
                     val addr = addrs.nextElement()
                     if (!addr.isLoopbackAddress && addr is Inet4Address) {
                         val host = addr.hostAddress ?: continue
-                        if (nif.name.startsWith("wlan") || nif.name.startsWith("eth")) {
+                        if (nif.name.startsWith("eth") || nif.name.startsWith("wlan")) {
                             return host
                         }
                         if (fallback == null) fallback = host

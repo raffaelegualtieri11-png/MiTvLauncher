@@ -11,11 +11,18 @@ import java.io.File
 class RemoteServer(
     private val context: Context,
     private val prefs: LauncherPrefs,
-    private val onCanvasChanged: () -> Unit,
+    private val aiClient: GeminiAiClient,
+    private val onCanvasChanged: (nx: Float?, ny: Float?, color: Int?) -> Unit,
     private val onThemeChanged: () -> Unit,
     private val onWallpaperChanged: () -> Unit,
+    private val onFxSettingsChanged: () -> Unit,
+    private val onAiMessage: (title: String, text: String) -> Unit,
+    private val onZenToggle: (enabled: Boolean) -> Unit,
     port: Int = 8080
 ) : NanoHTTPD(port) {
+
+    @Volatile
+    var zenModeActive: Boolean = false
 
     override fun serve(session: IHTTPSession): Response {
         val uri = session.uri ?: "/"
@@ -40,10 +47,19 @@ class RemoteServer(
                         put("primary", theme.primaryHex)
                         put("secondary", theme.secondaryHex)
                         put("accent", theme.accentHex)
+                        put("christmasEnabled", prefs.isChristmasEnabled())
+                        put("hudFxEnabled", prefs.isHudFxEnabled())
+                        put("zenMode", zenModeActive)
+                        put("hasApiKey", prefs.getGeminiApiKey().isNotBlank())
+                        put("tagline", prefs.getAiTagline())
                         put("currentWallpaper", prefs.getCurrentWallpaper())
                         put("wallpapers", JSONArray(prefs.getAllWallpapers()))
                     }
                     jsonResponse(Response.Status.OK, obj)
+                }
+
+                method == Method.GET && uri == "/api/canvas" -> {
+                    jsonResponse(Response.Status.OK, DrawingStore.toJson())
                 }
 
                 method == Method.POST && uri == "/api/stroke" -> {
@@ -54,6 +70,7 @@ class RemoteServer(
                     val id = body.optString("id", System.currentTimeMillis().toString())
                     val colorHex = body.optString("color", "#FFD166")
                     val widthRatio = body.optDouble("widthRatio", 0.009).toFloat()
+                    val neonGlow = body.optBoolean("neonGlow", true)
                     val ptsArr = body.optJSONArray("points") ?: JSONArray()
                     val pts = mutableListOf<Pair<Float, Float>>()
                     for (i in 0 until ptsArr.length()) {
@@ -63,8 +80,9 @@ class RemoteServer(
                         }
                     }
                     val colorInt = ThemeColors.safeParseColor(colorHex, Color.YELLOW)
-                    DrawingStore.upsertStroke(id, colorInt, widthRatio, pts)
-                    onCanvasChanged()
+                    DrawingStore.upsertStroke(id, colorInt, colorHex, widthRatio, neonGlow, pts)
+                    val tip = pts.lastOrNull()
+                    onCanvasChanged(tip?.first, tip?.second, colorInt)
                     jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
                 }
 
@@ -80,29 +98,31 @@ class RemoteServer(
                     val x = body.optDouble("x", 0.5).toFloat().coerceIn(0.08f, 0.92f)
                     val y = body.optDouble("y", 0.45).toFloat().coerceIn(0.15f, 0.80f)
                     val colorHex = body.optString("color", "#FFFFFF")
-                    val sizeRatio = body.optDouble("sizeRatio", 0.065).toFloat().coerceIn(0.03f, 0.14f)
+                    val sizeRatio = body.optDouble("sizeRatio", 0.068).toFloat().coerceIn(0.03f, 0.14f)
+                    val colorInt = ThemeColors.safeParseColor(colorHex, Color.WHITE)
                     val item = DrawTextItem(
                         id = "t_${System.currentTimeMillis()}",
                         text = text.take(120),
                         x = x,
                         y = y,
-                        color = ThemeColors.safeParseColor(colorHex, Color.WHITE),
+                        color = colorInt,
+                        colorHex = colorHex,
                         sizeRatio = sizeRatio
                     )
                     DrawingStore.addText(item)
-                    onCanvasChanged()
+                    onCanvasChanged(x, y, colorInt)
                     jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
                 }
 
                 method == Method.POST && uri == "/api/undo" -> {
                     DrawingStore.undo()
-                    onCanvasChanged()
+                    onCanvasChanged(null, null, null)
                     jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
                 }
 
                 method == Method.POST && uri == "/api/clear" -> {
                     DrawingStore.clear()
-                    onCanvasChanged()
+                    onCanvasChanged(null, null, null)
                     jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
                 }
 
@@ -113,6 +133,52 @@ class RemoteServer(
                     val a = body.optString("accent", "#FFD166")
                     prefs.setTheme(ThemeColors(p, s, a))
                     onThemeChanged()
+                    jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
+                }
+
+                method == Method.POST && uri == "/api/fx" -> {
+                    val body = readJsonBody(session)
+                    if (body.has("christmasEnabled")) {
+                        prefs.setChristmasEnabled(body.optBoolean("christmasEnabled", true))
+                    }
+                    if (body.has("hudFxEnabled")) {
+                        prefs.setHudFxEnabled(body.optBoolean("hudFxEnabled", true))
+                    }
+                    if (body.has("zenMode")) {
+                        zenModeActive = body.optBoolean("zenMode", false)
+                        onZenToggle(zenModeActive)
+                    }
+                    onFxSettingsChanged()
+                    jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
+                }
+
+                method == Method.POST && uri == "/api/ai/key" -> {
+                    val body = readJsonBody(session)
+                    prefs.setGeminiApiKey(body.optString("apiKey", ""))
+                    jsonResponse(Response.Status.OK, JSONObject().put("ok", true).put("hasApiKey", prefs.getGeminiApiKey().isNotBlank()))
+                }
+
+                method == Method.POST && uri == "/api/ai/ask" -> {
+                    val body = readJsonBody(session)
+                    val prompt = body.optString("prompt", "").trim()
+                    if (prompt.isEmpty()) return jsonError(Response.Status.BAD_REQUEST, "Prompt vuoto")
+                    onAiMessage("AI COPILOT // ELABORAZIONE...", "Analisi richiesta: \"$prompt\"")
+                    aiClient.askAsync("AI COPILOT", prompt) { result ->
+                        onAiMessage(result.title, result.text)
+                    }
+                    jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
+                }
+
+                method == Method.POST && uri == "/api/ai/theme" -> {
+                    val body = readJsonBody(session)
+                    val mood = body.optString("mood", "").trim()
+                    if (mood.isEmpty()) return jsonError(Response.Status.BAD_REQUEST, "Mood vuoto")
+                    aiClient.generateThemeAsync(mood) { res ->
+                        prefs.setTheme(res.colors)
+                        prefs.setAiTagline(res.tagline)
+                        onThemeChanged()
+                        onAiMessage("AI THEME ENGINE", "Nuova atmosfera applicata: ${res.tagline}")
+                    }
                     jsonResponse(Response.Status.OK, JSONObject().put("ok", true))
                 }
 

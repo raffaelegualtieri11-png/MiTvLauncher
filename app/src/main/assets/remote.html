@@ -3,90 +3,92 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-<title>MiTV Lavagna & Controllo</title>
+<title>MiTV Future Control & Lavagna AI</title>
 <style>
   :root {
     --primary: #FF4FA3;
     --secondary: #7B2CBF;
     --accent: #FFD166;
-    --bg: #12091E;
-    --card: #1F1233;
+    --bg: #0B0516;
+    --card: #160C29;
     --text: #F8F9FA;
   }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   body {
-    margin: 0; padding: 14px; background: var(--bg); color: var(--text);
-    display: flex; flex-direction: column; gap: 14px; max-width: 780px; margin-inline: auto;
+    margin: 0; padding: 14px; background: radial-gradient(circle at top, #1D0B38 0%, var(--bg) 65%);
+    color: var(--text); display: flex; flex-direction: column; gap: 14px; max-width: 820px; margin-inline: auto;
   }
-  header {
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-  }
-  h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.3px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.6px; text-transform: uppercase; color: var(--accent); }
   .badge {
-    font-size: 0.82rem; padding: 6px 12px; border-radius: 999px; font-weight: 600;
-    background: #2C1D42; border: 1px solid rgba(255,255,255,0.15);
+    font-size: 0.8rem; padding: 6px 12px; border-radius: 999px; font-weight: 700;
+    background: #24143D; border: 1px solid rgba(255,255,255,0.16);
   }
-  .badge.ok { background: rgba(46, 204, 113, 0.2); border-color: #2ecc71; color: #7bed9f; }
-  .badge.busy { background: rgba(255, 165, 2, 0.2); border-color: #ffa502; color: #ffd166; }
+  .badge.ok { background: rgba(0, 245, 212, 0.14); border-color: #00F5D4; color: #7BFCE7; }
+  .badge.busy { background: rgba(255, 165, 2, 0.18); border-color: #ffa502; color: #ffd166; }
 
   .card {
-    background: var(--card); border-radius: 16px; padding: 14px;
-    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(22, 12, 41, 0.88); border-radius: 18px; padding: 14px;
+    border: 1px solid rgba(255, 79, 163, 0.25);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.35);
   }
-  .section-title { font-size: 0.9rem; font-weight: 700; margin: 0 0 10px 0; color: var(--accent); }
+  .section-title { font-size: 0.88rem; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 10px 0; color: var(--accent); }
 
   .canvas-wrap {
     position: relative; width: 100%; aspect-ratio: 16 / 9;
-    background: linear-gradient(135deg, #240B36, #140824);
-    border-radius: 12px; overflow: hidden;
+    background: linear-gradient(135deg, #21093A, #0D051B);
+    border-radius: 14px; overflow: hidden;
     border: 2px solid var(--primary);
+    box-shadow: 0 0 18px rgba(255, 79, 163, 0.25);
     touch-action: none;
   }
   canvas { width: 100%; height: 100%; display: block; touch-action: none; }
   .guide-clock {
-    position: absolute; top: 7%; left: 4%; width: 13%; aspect-ratio: 1/1;
+    position: absolute; top: 8%; left: 4%; width: 13.5%; aspect-ratio: 1/1;
     border: 1px dashed rgba(255,255,255,0.28); border-radius: 50%; pointer-events: none;
-    display: flex; align-items: center; justify-content: center; font-size: 0.62rem; color: rgba(255,255,255,0.45);
+    display: flex; align-items: center; justify-content: center; font-size: 0.6rem; color: rgba(255,255,255,0.45);
   }
   .guide-dock {
     position: absolute; bottom: 5%; left: 4%; right: 4%; height: 22%;
     border: 1px dashed rgba(255,255,255,0.25); border-radius: 8px; pointer-events: none;
     display: flex; align-items: center; justify-content: center; font-size: 0.68rem; color: rgba(255,255,255,0.42);
   }
+  .guide-xmas {
+    position: absolute; top: 0; left: 0; right: 0; height: 9%;
+    border-bottom: 1px dotted rgba(255, 209, 102, 0.35); pointer-events: none;
+  }
   .tv-paused-overlay {
-    position: absolute; inset: 0; background: rgba(12, 6, 22, 0.78);
+    position: absolute; inset: 0; background: rgba(11, 5, 22, 0.80);
     display: none; align-items: center; justify-content: center; text-align: center;
-    padding: 16px; font-weight: 600; color: var(--accent); font-size: 0.95rem;
+    padding: 16px; font-weight: 700; color: var(--accent); font-size: 0.95rem;
   }
   .tv-paused-overlay.show { display: flex; }
 
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-  .swatch {
-    width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
-  }
-  .swatch.active { border-color: #fff; transform: scale(1.12); }
+  .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+  .swatch.active { border-color: #fff; transform: scale(1.14); box-shadow: 0 0 10px rgba(255,255,255,0.5); }
 
   button {
-    background: var(--secondary); color: #fff; border: none; border-radius: 10px;
-    padding: 9px 14px; font-weight: 600; font-size: 0.88rem; cursor: pointer;
+    background: var(--secondary); color: #fff; border: none; border-radius: 11px;
+    padding: 9px 13px; font-weight: 700; font-size: 0.85rem; cursor: pointer;
   }
-  button.primary { background: var(--primary); }
+  button.primary { background: linear-gradient(135deg, var(--primary), var(--secondary)); }
+  button.accent { background: var(--accent); color: #160C29; }
   button.danger { background: #c0392b; }
-  button.outline { background: transparent; border: 1px solid rgba(255,255,255,0.25); }
+  button.outline { background: transparent; border: 1px solid rgba(255,255,255,0.28); }
+  button.toggle-on { background: rgba(0, 245, 212, 0.22); border: 1px solid #00F5D4; color: #7BFCE7; }
 
-  input[type="text"] {
-    flex: 1; min-width: 170px; background: #12091E; color: #fff;
-    border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 9px 12px; font-size: 0.92rem;
+  input[type="text"], input[type="password"] {
+    flex: 1; min-width: 170px; background: #0D061A; color: #fff;
+    border: 1px solid rgba(255,255,255,0.22); border-radius: 10px; padding: 9px 12px; font-size: 0.9rem;
   }
-  input[type="color"] {
-    width: 38px; height: 34px; border: none; border-radius: 8px; background: transparent; cursor: pointer;
-  }
+  input[type="color"] { width: 36px; height: 34px; border: none; border-radius: 8px; background: transparent; cursor: pointer; }
   input[type="range"] { accent-color: var(--primary); }
 
   .wp-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .wp-chip {
     display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
-    background: #12091E; border: 1px solid rgba(255,255,255,0.18); font-size: 0.82rem; cursor: pointer;
+    background: #0D061A; border: 1px solid rgba(255,255,255,0.18); font-size: 0.82rem; cursor: pointer;
   }
   .wp-chip.active { border-color: var(--accent); color: var(--accent); font-weight: 700; }
   .wp-del { color: #ff6b6b; font-weight: bold; padding-left: 4px; }
@@ -95,16 +97,17 @@
 </head>
 <body>
   <header>
-    <h1>MiTV Lavagna Remota</h1>
+    <h1>MiTV Future Control</h1>
     <div id="statusBadge" class="badge">Connessione...</div>
   </header>
 
   <div class="card">
-    <p class="section-title">Disegna direttamente sullo sfondo della Home TV</p>
+    <p class="section-title">Lavagna Neon Interattiva (muove le decorazioni sulla TV!)</p>
     <div class="canvas-wrap" id="canvasWrap">
       <canvas id="pad"></canvas>
+      <div class="guide-xmas"></div>
       <div class="guide-clock">Orologio</div>
-      <div class="guide-dock">Barra App Preferite</div>
+      <div class="guide-dock">Barra App 3D</div>
       <div id="pausedOverlay" class="tv-paused-overlay">
         La TV ha un'app aperta in questo momento.<br/>Torna sulla Home per disegnare sullo sfondo.
       </div>
@@ -113,53 +116,79 @@
     <div class="row">
       <div class="swatch active" style="background:#FFD166" data-color="#FFD166"></div>
       <div class="swatch" style="background:#FF4FA3" data-color="#FF4FA3"></div>
+      <div class="swatch" style="background:#00F5D4" data-color="#00F5D4"></div>
       <div class="swatch" style="background:#B388FF" data-color="#B388FF"></div>
       <div class="swatch" style="background:#FFFFFF" data-color="#FFFFFF"></div>
-      <div class="swatch" style="background:#00F5D4" data-color="#00F5D4"></div>
       <input type="color" id="customBrush" value="#FFD166" title="Colore pennello" />
-      <label style="font-size:0.82rem">Tratto
-        <input type="range" id="brushSize" min="4" max="26" value="10" style="width:85px;vertical-align:middle" />
+      <label style="font-size:0.8rem">Tratto
+        <input type="range" id="brushSize" min="4" max="26" value="11" style="width:76px;vertical-align:middle" />
       </label>
+      <button id="neonBtn" class="toggle-on" onclick="toggleNeon()">Neon: ON</button>
     </div>
 
     <div class="row">
       <button class="outline" onclick="undoTV()">Annulla</button>
-      <button class="danger" onclick="clearTV()">Pulisci schermo TV</button>
+      <button class="danger" onclick="clearTV()">Pulisci TV</button>
+      <button class="outline" onclick="sendSticker('🎄 Buon Natale!')">🎄</button>
+      <button class="outline" onclick="sendSticker('✨ Serata Film!')">🎬</button>
+      <button class="outline" onclick="sendSticker('❤️')">❤️</button>
     </div>
 
-    <div class="row" style="margin-top:12px">
-      <input type="text" id="msgInput" placeholder="Scrivi un messaggio sullo sfondo TV..." maxlength="120" />
+    <div class="row" style="margin-top:10px">
+      <input type="text" id="msgInput" placeholder="Scrivi un messaggio luminoso sullo sfondo TV..." maxlength="120" />
       <button class="primary" onclick="sendText()">Invia testo</button>
     </div>
-    <div class="hint">Suggerimento: ruota il telefono in orizzontale per disegnare ancora più comodamente.</div>
+    <div class="hint">Disegnando sullo schermo del telefono, le palline natalizie sul bordo della TV oscillano e brillano seguendo la tua mano!</div>
   </div>
 
   <div class="card">
-    <p class="section-title">Colori del Tema TV (Rosa / Viola / Giallo)</p>
+    <p class="section-title">AI Futuristica (Google Gemini su TV)</p>
     <div class="row">
-      <label>Primario <input type="color" id="cPrimary" value="#FF4FA3" /></label>
-      <label>Secondario <input type="color" id="cSecondary" value="#7B2CBF" /></label>
-      <label>Accento <input type="color" id="cAccent" value="#FFD166" /></label>
-      <button class="primary" onclick="applyTheme()">Applica colori</button>
-      <button class="outline" onclick="resetDefaultTheme()">Default</button>
+      <input type="text" id="aiPrompt" placeholder="Chiedi all'AI o invia un'idea sullo schermo TV..." />
+      <button class="primary" onclick="askAi()">Invia a TV</button>
+    </div>
+    <div class="row">
+      <input type="text" id="aiMood" placeholder="Atmosfera AI (es. Natale Cyberpunk, Notte su Marte)..." />
+      <button class="accent" onclick="aiGenerateTheme()">Crea Tema AI</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input type="password" id="apiKeyInput" placeholder="Incolla qui la chiave gratuita Gemini API (opzionale)..." />
+      <button class="outline" onclick="saveApiKey()">Salva Chiave</button>
+    </div>
+    <div id="apiKeyStatus" class="hint">Chiave API non configurata (modalità AI locale attiva).</div>
+  </div>
+
+  <div class="card">
+    <p class="section-title">Effetti Speciali & Modalità Schermo</p>
+    <div class="row">
+      <button id="xmasBtn" class="toggle-on" onclick="toggleFx('christmas')">Natale: ON</button>
+      <button id="hudBtn" class="toggle-on" onclick="toggleFx('hud')">Effetti HUD: ON</button>
+      <button id="zenBtn" class="outline" onclick="toggleFx('zen')">Modalità Zen: OFF</button>
     </div>
   </div>
 
   <div class="card">
-    <p class="section-title">Sfondi Preferiti della TV</p>
+    <p class="section-title">Colori Tema & Sfondi Preferiti</p>
     <div class="row">
+      <label>Rosa/Prim <input type="color" id="cPrimary" value="#FF4FA3" /></label>
+      <label>Viola/Sec <input type="color" id="cSecondary" value="#7B2CBF" /></label>
+      <label>Giallo/Acc <input type="color" id="cAccent" value="#FFD166" /></label>
+      <button class="primary" onclick="applyTheme()">Applica</button>
+      <button class="outline" onclick="resetDefaultTheme()">Default</button>
+    </div>
+    <div class="row" style="margin-top:12px">
       <input type="file" id="wpFile" accept="image/*" style="display:none" onchange="uploadWallpaper(event)" />
       <button class="primary" onclick="document.getElementById('wpFile').click()">Carica foto dal telefono</button>
     </div>
     <div id="wpList" class="wp-list"></div>
-    <div class="hint">Le immagini vengono ridimensionate automaticamente in Full HD (1920x1080) per non appesantire la TV.</div>
   </div>
 
 <script>
 const canvas = document.getElementById('pad');
 const ctx = canvas.getContext('2d');
 let brushColor = '#FFD166';
-let brushWidth = 10;
+let brushWidth = 11;
+let neonGlow = true;
 let drawing = false;
 let tvHomeActive = true;
 let currentStrokeId = null;
@@ -167,7 +196,7 @@ let currentPoints = [];
 let lastSentAt = 0;
 let localStrokes = [];
 let localTexts = [];
-let localHistory = [];
+let stateFx = { christmas: true, hud: true, zen: false };
 
 function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
@@ -181,24 +210,45 @@ resizeCanvas();
 function redrawLocal() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (const s of localStrokes) {
-    if (!s.points.length) continue;
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = Math.max(2, s.widthRatio * canvas.height);
+    if (!s.points || !s.points.length) continue;
+    const lw = Math.max(2, s.widthRatio * canvas.height);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    if (s.neonGlow) {
+      ctx.shadowColor = s.color;
+      ctx.shadowBlur = lw * 1.8;
+    } else {
+      ctx.shadowBlur = 0;
+    }
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = lw;
     ctx.beginPath();
     ctx.moveTo(s.points[0][0] * canvas.width, s.points[0][1] * canvas.height);
     for (let i = 1; i < s.points.length; i++) {
       ctx.lineTo(s.points[i][0] * canvas.width, s.points[i][1] * canvas.height);
     }
     ctx.stroke();
+    ctx.shadowBlur = 0;
   }
   for (const t of localTexts) {
-    ctx.fillStyle = t.color;
+    ctx.shadowColor = t.color;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold ' + Math.round(t.sizeRatio * canvas.height) + 'px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(t.text, t.x * canvas.width, t.y * canvas.height);
+    ctx.shadowBlur = 0;
   }
+}
+
+async function loadExistingCanvas() {
+  try {
+    const res = await fetch('/api/canvas');
+    const data = await res.json();
+    localStrokes = data.strokes || [];
+    localTexts = data.texts || [];
+    redrawLocal();
+  } catch (e) {}
 }
 
 document.querySelectorAll('.swatch').forEach(el => {
@@ -219,6 +269,13 @@ document.getElementById('brushSize').addEventListener('input', e => {
   brushWidth = parseInt(e.target.value, 10);
 });
 
+function toggleNeon() {
+  neonGlow = !neonGlow;
+  const b = document.getElementById('neonBtn');
+  b.textContent = neonGlow ? 'Neon: ON' : 'Neon: OFF';
+  b.className = neonGlow ? 'toggle-on' : 'outline';
+}
+
 function getNormPos(e) {
   const rect = canvas.getBoundingClientRect();
   const x = (e.clientX - rect.left) / rect.width;
@@ -228,7 +285,7 @@ function getNormPos(e) {
 
 function pushStroke(force) {
   const now = Date.now();
-  if (!force && now - lastSentAt < 45) return;
+  if (!force && now - lastSentAt < 42) return;
   lastSentAt = now;
   const widthRatio = brushWidth / 1080;
   fetch('/api/stroke', {
@@ -238,6 +295,7 @@ function pushStroke(force) {
       id: currentStrokeId,
       color: brushColor,
       widthRatio: widthRatio,
+      neonGlow: neonGlow,
       points: currentPoints
     })
   }).catch(() => {});
@@ -249,8 +307,7 @@ canvas.addEventListener('pointerdown', e => {
   drawing = true;
   currentStrokeId = 's_' + Date.now() + '_' + Math.floor(Math.random() * 999);
   currentPoints = [getNormPos(e)];
-  localStrokes.push({ id: currentStrokeId, color: brushColor, widthRatio: brushWidth / 1080, points: currentPoints });
-  localHistory.push('stroke');
+  localStrokes.push({ id: currentStrokeId, color: brushColor, widthRatio: brushWidth / 1080, neonGlow: neonGlow, points: currentPoints });
   redrawLocal();
   pushStroke(true);
 });
@@ -275,17 +332,13 @@ canvas.addEventListener('pointercancel', endStroke);
 
 async function undoTV() {
   await fetch('/api/undo', { method: 'POST' });
-  const lastType = localHistory.pop();
-  if (lastType === 'stroke' && localStrokes.length) localStrokes.pop();
-  if (lastType === 'text' && localTexts.length) localTexts.pop();
-  redrawLocal();
+  await loadExistingCanvas();
 }
 
 async function clearTV() {
   await fetch('/api/clear', { method: 'POST' });
   localStrokes = [];
   localTexts = [];
-  localHistory = [];
   redrawLocal();
 }
 
@@ -295,7 +348,7 @@ async function sendText() {
   const txt = inp.value.trim();
   if (!txt) return;
   const yPos = 0.28 + (localTexts.length % 4) * 0.12;
-  const item = { text: txt, x: 0.5, y: yPos, color: brushColor, sizeRatio: 0.07 };
+  const item = { text: txt, x: 0.5, y: yPos, color: brushColor, sizeRatio: 0.072 };
   const res = await fetch('/api/text', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -303,10 +356,76 @@ async function sendText() {
   });
   if (res.ok) {
     localTexts.push(item);
-    localHistory.push('text');
     redrawLocal();
     inp.value = '';
   }
+}
+
+async function sendSticker(txt) {
+  if (!tvHomeActive) return;
+  const xPos = 0.25 + Math.random() * 0.5;
+  const yPos = 0.28 + Math.random() * 0.36;
+  const item = { text: txt, x: xPos, y: yPos, color: brushColor, sizeRatio: 0.078 };
+  const res = await fetch('/api/text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(item)
+  });
+  if (res.ok) {
+    localTexts.push(item);
+    redrawLocal();
+  }
+}
+
+async function askAi() {
+  const inp = document.getElementById('aiPrompt');
+  const prompt = inp.value.trim();
+  if (!prompt) return;
+  await fetch('/api/ai/ask', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt })
+  });
+  inp.value = '';
+}
+
+async function aiGenerateTheme() {
+  const inp = document.getElementById('aiMood');
+  const mood = inp.value.trim();
+  if (!mood) return;
+  await fetch('/api/ai/theme', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mood })
+  });
+  inp.value = '';
+  setTimeout(syncStatus, 1800);
+}
+
+async function saveApiKey() {
+  const inp = document.getElementById('apiKeyInput');
+  const res = await fetch('/api/ai/key', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ apiKey: inp.value.trim() })
+  });
+  if (res.ok) {
+    inp.value = '';
+    syncStatus();
+  }
+}
+
+async function toggleFx(which) {
+  const payload = {};
+  if (which === 'christmas') payload.christmasEnabled = !stateFx.christmas;
+  if (which === 'hud') payload.hudFxEnabled = !stateFx.hud;
+  if (which === 'zen') payload.zenMode = !stateFx.zen;
+  await fetch('/api/fx', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  syncStatus();
 }
 
 async function applyTheme() {
@@ -332,9 +451,10 @@ function resetDefaultTheme() {
 
 function wpLabel(id) {
   const map = {
+    'builtin:cyber_nebula': 'Nebulosa Cyber',
     'builtin:neon_wave': 'Onda Rosa/Viola',
     'builtin:violet_night': 'Notte Viola',
-    'builtin:sunset_glow': 'Tramonto Giallo/Rosa',
+    'builtin:sunset_glow': 'Tramonto Pop',
     'builtin:midnight_minimal': 'Minimal Scuro'
   };
   if (map[id]) return map[id];
@@ -399,26 +519,49 @@ async function syncStatus() {
     const badge = document.getElementById('statusBadge');
     const overlay = document.getElementById('pausedOverlay');
     if (tvHomeActive) {
-      badge.textContent = 'TV sulla Home — Pronto';
+      badge.textContent = 'TV sulla Home — Online';
       badge.className = 'badge ok';
       overlay.classList.remove('show');
     } else {
-      badge.textContent = 'App aperta sulla TV — In pausa';
+      badge.textContent = 'App aperta — In pausa';
       badge.className = 'badge busy';
       overlay.classList.add('show');
     }
+
+    stateFx.christmas = !!data.christmasEnabled;
+    stateFx.hud = !!data.hudFxEnabled;
+    stateFx.zen = !!data.zenMode;
+
+    const xb = document.getElementById('xmasBtn');
+    xb.textContent = stateFx.christmas ? 'Natale: ON' : 'Natale: OFF';
+    xb.className = stateFx.christmas ? 'toggle-on' : 'outline';
+
+    const hb = document.getElementById('hudBtn');
+    hb.textContent = stateFx.hud ? 'Effetti HUD: ON' : 'Effetti HUD: OFF';
+    hb.className = stateFx.hud ? 'toggle-on' : 'outline';
+
+    const zb = document.getElementById('zenBtn');
+    zb.textContent = stateFx.zen ? 'Modalità Zen: ON' : 'Modalità Zen: OFF';
+    zb.className = stateFx.zen ? 'toggle-on' : 'outline';
+
+    document.getElementById('apiKeyStatus').textContent = data.hasApiKey
+      ? 'Chiave Google Gemini attiva sulla TV!'
+      : 'Chiave API non configurata (modalità AI locale attiva).';
+
     if (data.itemCount === 0 && (localStrokes.length || localTexts.length)) {
       localStrokes = [];
       localTexts = [];
-      localHistory = [];
       redrawLocal();
     }
+
     if (firstSync) {
       document.getElementById('cPrimary').value = data.primary;
       document.getElementById('cSecondary').value = data.secondary;
       document.getElementById('cAccent').value = data.accent;
       firstSync = false;
+      loadExistingCanvas();
     }
+
     const wpContainer = document.getElementById('wpList');
     wpContainer.innerHTML = '';
     (data.wallpapers || []).forEach(id => {

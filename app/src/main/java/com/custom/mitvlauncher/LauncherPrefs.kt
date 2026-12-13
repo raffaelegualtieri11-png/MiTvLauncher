@@ -17,7 +17,8 @@ data class ThemeColors(
     companion object {
         fun safeParseColor(hex: String, fallback: Int): Int {
             return try {
-                Color.parseColor(if (hex.startsWith("#")) hex else "#$hex")
+                val cleaned = hex.trim()
+                Color.parseColor(if (cleaned.startsWith("#")) cleaned else "#$cleaned")
             } catch (_: Exception) {
                 fallback
             }
@@ -47,6 +48,7 @@ class LauncherPrefs(private val context: Context) {
         )
 
         val BUILTIN_WALLPAPERS = listOf(
+            "builtin:cyber_nebula",
             "builtin:neon_wave",
             "builtin:violet_night",
             "builtin:sunset_glow",
@@ -55,10 +57,10 @@ class LauncherPrefs(private val context: Context) {
 
         val PRESETS = listOf(
             ThemePreset("Rosa / Viola / Giallo", ThemeColors("#FF4FA3", "#7B2CBF", "#FFD166")),
-            ThemePreset("Tramonto Pop", ThemeColors("#FF6B6B", "#5E2B97", "#FFE66D")),
+            ThemePreset("Natale Cyber", ThemeColors("#FF3366", "#5A189A", "#FFD166")),
+            ThemePreset("Neo Tokyo", ThemeColors("#FF2E93", "#3A0CA3", "#00F5D4")),
             ThemePreset("Notte Viola", ThemeColors("#E056FD", "#3C096C", "#FFC300")),
-            ThemePreset("Cyber Fluoro", ThemeColors("#00D4FF", "#3A0CA3", "#B5FF4D")),
-            ThemePreset("Minimal Scuro", ThemeColors("#A0A8B8", "#2B2D42", "#F8F9FA"))
+            ThemePreset("Aurora Olografica", ThemeColors("#00D4FF", "#480CA8", "#B5FF4D"))
         )
     }
 
@@ -87,6 +89,31 @@ class LauncherPrefs(private val context: Context) {
         val next = PRESETS[(idx + 1) % PRESETS.size]
         setTheme(next.colors)
         return next
+    }
+
+    fun isChristmasEnabled(): Boolean = prefs.getBoolean("christmas_enabled", true)
+
+    fun setChristmasEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("christmas_enabled", enabled).apply()
+    }
+
+    fun isHudFxEnabled(): Boolean = prefs.getBoolean("hud_fx_enabled", true)
+
+    fun setHudFxEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("hud_fx_enabled", enabled).apply()
+    }
+
+    fun getGeminiApiKey(): String = prefs.getString("gemini_api_key", "") ?: ""
+
+    fun setGeminiApiKey(key: String) {
+        prefs.edit().putString("gemini_api_key", key.trim()).apply()
+    }
+
+    fun getAiTagline(): String =
+        prefs.getString("ai_tagline", "SYSTEM ONLINE // MODALITÀ FUTURO ATTIVA") ?: "SYSTEM ONLINE"
+
+    fun setAiTagline(tagline: String) {
+        prefs.edit().putString("ai_tagline", tagline.trim().take(90)).apply()
     }
 
     fun getFavoritePackages(): MutableList<String> {
