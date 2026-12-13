@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>MiTV Lavagna & Controllo</title>
+<style>
+  :root {
+    --primary: #FF4FA3;
+    --secondary: #7B2CBF;
+    --accent: #FFD166;
+    --bg: #12091E;
+    --card: #1F1233;
+    --text: #F8F9FA;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body {
+    margin: 0; padding: 14px; background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column; gap: 14px; max-width: 780px; margin-inline: auto;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 1.15rem; letter-spacing: 0.3px; }
+  .badge {
+    font-size: 0.82rem; padding: 6px 12px; border-radius: 999px; font-weight: 600;
+    background: #2C1D42; border: 1px solid rgba(255,255,255,0.15);
+  }
+  .badge.ok { background: rgba(46, 204, 113, 0.2); border-color: #2ecc71; color: #7bed9f; }
+  .badge.busy { background: rgba(255, 165, 2, 0.2); border-color: #ffa502; color: #ffd166; }
+
+  .card {
+    background: var(--card); border-radius: 16px; padding: 14px;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+  .section-title { font-size: 0.9rem; font-weight: 700; margin: 0 0 10px 0; color: var(--accent); }
+
+  .canvas-wrap {
+    position: relative; width: 100%; aspect-ratio: 16 / 9;
+    background: linear-gradient(135deg, #240B36, #140824);
+    border-radius: 12px; overflow: hidden;
+    border: 2px solid var(--primary);
+    touch-action: none;
+  }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .guide-clock {
+    position: absolute; top: 7%; left: 4%; width: 13%; aspect-ratio: 1/1;
+    border: 1px dashed rgba(255,255,255,0.28); border-radius: 50%; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; font-size: 0.62rem; color: rgba(255,255,255,0.45);
+  }
+  .guide-dock {
+    position: absolute; bottom: 5%; left: 4%; right: 4%; height: 22%;
+    border: 1px dashed rgba(255,255,255,0.25); border-radius: 8px; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; font-size: 0.68rem; color: rgba(255,255,255,0.42);
+  }
+  .tv-paused-overlay {
+    position: absolute; inset: 0; background: rgba(12, 6, 22, 0.78);
+    display: none; align-items: center; justify-content: center; text-align: center;
+    padding: 16px; font-weight: 600; color: var(--accent); font-size: 0.95rem;
+  }
+  .tv-paused-overlay.show { display: flex; }
+
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .swatch {
+    width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+  }
+  .swatch.active { border-color: #fff; transform: scale(1.12); }
+
+  button {
+    background: var(--secondary); color: #fff; border: none; border-radius: 10px;
+    padding: 9px 14px; font-weight: 600; font-size: 0.88rem; cursor: pointer;
+  }
+  button.primary { background: var(--primary); }
+  button.danger { background: #c0392b; }
+  button.outline { background: transparent; border: 1px solid rgba(255,255,255,0.25); }
+
+  input[type="text"] {
+    flex: 1; min-width: 170px; background: #12091E; color: #fff;
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 10px; padding: 9px 12px; font-size: 0.92rem;
+  }
+  input[type="color"] {
+    width: 38px; height: 34px; border: none; border-radius: 8px; background: transparent; cursor: pointer;
+  }
+  input[type="range"] { accent-color: var(--primary); }
+
+  .wp-list { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .wp-chip {
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
+    background: #12091E; border: 1px solid rgba(255,255,255,0.18); font-size: 0.82rem; cursor: pointer;
+  }
+  .wp-chip.active { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+  .wp-del { color: #ff6b6b; font-weight: bold; padding-left: 4px; }
+  .hint { font-size: 0.78rem; color: rgba(255,255,255,0.62); margin-top: 6px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>MiTV Lavagna Remota</h1>
+    <div id="statusBadge" class="badge">Connessione...</div>
+  </header>
+
+  <div class="card">
+    <p class="section-title">Disegna direttamente sullo sfondo della Home TV</p>
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="pad"></canvas>
+      <div class="guide-clock">Orologio</div>
+      <div class="guide-dock">Barra App Preferite</div>
+      <div id="pausedOverlay" class="tv-paused-overlay">
+        La TV ha un'app aperta in questo momento.<br/>Torna sulla Home per disegnare sullo sfondo.
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="swatch active" style="background:#FFD166" data-color="#FFD166"></div>
+      <div class="swatch" style="background:#FF4FA3" data-color="#FF4FA3"></div>
+      <div class="swatch" style="background:#B388FF" data-color="#B388FF"></div>
+      <div class="swatch" style="background:#FFFFFF" data-color="#FFFFFF"></div>
+      <div class="swatch" style="background:#00F5D4" data-color="#00F5D4"></div>
+      <input type="color" id="customBrush" value="#FFD166" title="Colore pennello" />
+      <label style="font-size:0.82rem">Tratto
+        <input type="range" id="brushSize" min="4" max="26" value="10" style="width:85px;vertical-align:middle" />
+      </label>
+    </div>
+
+    <div class="row">
+      <button class="outline" onclick="undoTV()">Annulla</button>
+      <button class="danger" onclick="clearTV()">Pulisci schermo TV</button>
+    </div>
+
+    <div class="row" style="margin-top:12px">
+      <input type="text" id="msgInput" placeholder="Scrivi un messaggio sullo sfondo TV..." maxlength="120" />
+      <button class="primary" onclick="sendText()">Invia testo</button>
+    </div>
+    <div class="hint">Suggerimento: ruota il telefono in orizzontale per disegnare ancora più comodamente.</div>
+  </div>
+
+  <div class="card">
+    <p class="section-title">Colori del Tema TV (Rosa / Viola / Giallo)</p>
+    <div class="row">
+      <label>Primario <input type="color" id="cPrimary" value="#FF4FA3" /></label>
+      <label>Secondario <input type="color" id="cSecondary" value="#7B2CBF" /></label>
+      <label>Accento <input type="color" id="cAccent" value="#FFD166" /></label>
+      <button class="primary" onclick="applyTheme()">Applica colori</button>
+      <button class="outline" onclick="resetDefaultTheme()">Default</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="section-title">Sfondi Preferiti della TV</p>
+    <div class="row">
+      <input type="file" id="wpFile" accept="image/*" style="display:none" onchange="uploadWallpaper(event)" />
+      <button class="primary" onclick="document.getElementById('wpFile').click()">Carica foto dal telefono</button>
+    </div>
+    <div id="wpList" class="wp-list"></div>
+    <div class="hint">Le immagini vengono ridimensionate automaticamente in Full HD (1920x1080) per non appesantire la TV.</div>
+  </div>
+
+<script>
+const canvas = document.getElementById('pad');
+const ctx = canvas.getContext('2d');
+let brushColor = '#FFD166';
+let brushWidth = 10;
+let drawing = false;
+let tvHomeActive = true;
+let currentStrokeId = null;
+let currentPoints = [];
+let lastSentAt = 0;
+let localStrokes = [];
+let localTexts = [];
+let localHistory = [];
+
+function resizeCanvas() {
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.max(320, Math.floor(rect.width * 2));
+  canvas.height = Math.max(180, Math.floor(rect.height * 2));
+  redrawLocal();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function redrawLocal() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (const s of localStrokes) {
+    if (!s.points.length) continue;
+    ctx.strokeStyle = s.color;
+    ctx.lineWidth = Math.max(2, s.widthRatio * canvas.height);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s.points[0][0] * canvas.width, s.points[0][1] * canvas.height);
+    for (let i = 1; i < s.points.length; i++) {
+      ctx.lineTo(s.points[i][0] * canvas.width, s.points[i][1] * canvas.height);
+    }
+    ctx.stroke();
+  }
+  for (const t of localTexts) {
+    ctx.fillStyle = t.color;
+    ctx.font = 'bold ' + Math.round(t.sizeRatio * canvas.height) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(t.text, t.x * canvas.width, t.y * canvas.height);
+  }
+}
+
+document.querySelectorAll('.swatch').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+    el.classList.add('active');
+    brushColor = el.dataset.color;
+    document.getElementById('customBrush').value = brushColor;
+  });
+});
+
+document.getElementById('customBrush').addEventListener('input', e => {
+  brushColor = e.target.value;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+});
+
+document.getElementById('brushSize').addEventListener('input', e => {
+  brushWidth = parseInt(e.target.value, 10);
+});
+
+function getNormPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width;
+  const y = (e.clientY - rect.top) / rect.height;
+  return [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+}
+
+function pushStroke(force) {
+  const now = Date.now();
+  if (!force && now - lastSentAt < 45) return;
+  lastSentAt = now;
+  const widthRatio = brushWidth / 1080;
+  fetch('/api/stroke', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      id: currentStrokeId,
+      color: brushColor,
+      widthRatio: widthRatio,
+      points: currentPoints
+    })
+  }).catch(() => {});
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (!tvHomeActive) return;
+  canvas.setPointerCapture(e.pointerId);
+  drawing = true;
+  currentStrokeId = 's_' + Date.now() + '_' + Math.floor(Math.random() * 999);
+  currentPoints = [getNormPos(e)];
+  localStrokes.push({ id: currentStrokeId, color: brushColor, widthRatio: brushWidth / 1080, points: currentPoints });
+  localHistory.push('stroke');
+  redrawLocal();
+  pushStroke(true);
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!drawing || !tvHomeActive) return;
+  const pt = getNormPos(e);
+  const last = currentPoints[currentPoints.length - 1];
+  if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 0.003) return;
+  currentPoints.push(pt);
+  redrawLocal();
+  pushStroke(false);
+});
+
+function endStroke() {
+  if (!drawing) return;
+  drawing = false;
+  pushStroke(true);
+}
+canvas.addEventListener('pointerup', endStroke);
+canvas.addEventListener('pointercancel', endStroke);
+
+async function undoTV() {
+  await fetch('/api/undo', { method: 'POST' });
+  const lastType = localHistory.pop();
+  if (lastType === 'stroke' && localStrokes.length) localStrokes.pop();
+  if (lastType === 'text' && localTexts.length) localTexts.pop();
+  redrawLocal();
+}
+
+async function clearTV() {
+  await fetch('/api/clear', { method: 'POST' });
+  localStrokes = [];
+  localTexts = [];
+  localHistory = [];
+  redrawLocal();
+}
+
+async function sendText() {
+  if (!tvHomeActive) return;
+  const inp = document.getElementById('msgInput');
+  const txt = inp.value.trim();
+  if (!txt) return;
+  const yPos = 0.28 + (localTexts.length % 4) * 0.12;
+  const item = { text: txt, x: 0.5, y: yPos, color: brushColor, sizeRatio: 0.07 };
+  const res = await fetch('/api/text', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(item)
+  });
+  if (res.ok) {
+    localTexts.push(item);
+    localHistory.push('text');
+    redrawLocal();
+    inp.value = '';
+  }
+}
+
+async function applyTheme() {
+  const payload = {
+    primary: document.getElementById('cPrimary').value,
+    secondary: document.getElementById('cSecondary').value,
+    accent: document.getElementById('cAccent').value
+  };
+  await fetch('/api/theme', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  syncStatus();
+}
+
+function resetDefaultTheme() {
+  document.getElementById('cPrimary').value = '#FF4FA3';
+  document.getElementById('cSecondary').value = '#7B2CBF';
+  document.getElementById('cAccent').value = '#FFD166';
+  applyTheme();
+}
+
+function wpLabel(id) {
+  const map = {
+    'builtin:neon_wave': 'Onda Rosa/Viola',
+    'builtin:violet_night': 'Notte Viola',
+    'builtin:sunset_glow': 'Tramonto Giallo/Rosa',
+    'builtin:midnight_minimal': 'Minimal Scuro'
+  };
+  if (map[id]) return map[id];
+  if (id.startsWith('file:')) return 'Foto ' + id.replace('file:wp_', '').replace('.jpg', '').slice(-4);
+  return id;
+}
+
+async function selectWallpaper(id) {
+  await fetch('/api/wallpaper/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+  syncStatus();
+}
+
+async function deleteWallpaper(e, id) {
+  e.stopPropagation();
+  await fetch('/api/wallpaper/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+  syncStatus();
+}
+
+function uploadWallpaper(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  const reader = new FileReader();
+  reader.onload = ev => {
+    img.onload = async () => {
+      const maxW = 1920, maxH = 1080;
+      let w = img.width, h = img.height;
+      const ratio = Math.min(maxW / w, maxH / h, 1);
+      w = Math.round(w * ratio);
+      h = Math.round(h * ratio);
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = c.toDataURL('image/jpeg', 0.85);
+      await fetch('/api/wallpaper/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: dataUrl })
+      });
+      syncStatus();
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+let firstSync = true;
+async function syncStatus() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    tvHomeActive = !!data.homeActive;
+    const badge = document.getElementById('statusBadge');
+    const overlay = document.getElementById('pausedOverlay');
+    if (tvHomeActive) {
+      badge.textContent = 'TV sulla Home — Pronto';
+      badge.className = 'badge ok';
+      overlay.classList.remove('show');
+    } else {
+      badge.textContent = 'App aperta sulla TV — In pausa';
+      badge.className = 'badge busy';
+      overlay.classList.add('show');
+    }
+    if (data.itemCount === 0 && (localStrokes.length || localTexts.length)) {
+      localStrokes = [];
+      localTexts = [];
+      localHistory = [];
+      redrawLocal();
+    }
+    if (firstSync) {
+      document.getElementById('cPrimary').value = data.primary;
+      document.getElementById('cSecondary').value = data.secondary;
+      document.getElementById('cAccent').value = data.accent;
+      firstSync = false;
+    }
+    const wpContainer = document.getElementById('wpList');
+    wpContainer.innerHTML = '';
+    (data.wallpapers || []).forEach(id => {
+      const chip = document.createElement('div');
+      chip.className = 'wp-chip' + (id === data.currentWallpaper ? ' active' : '');
+      chip.onclick = () => selectWallpaper(id);
+      const span = document.createElement('span');
+      span.textContent = wpLabel(id);
+      chip.appendChild(span);
+      if (id.startsWith('file:')) {
+        const del = document.createElement('span');
+        del.className = 'wp-del';
+        del.textContent = '×';
+        del.onclick = e => deleteWallpaper(e, id);
+        chip.appendChild(del);
+      }
+      wpContainer.appendChild(chip);
+    });
+  } catch (e) {
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = 'TV non raggiungibile';
+    badge.className = 'badge busy';
+  }
+}
+
+syncStatus();
+setInterval(syncStatus, 2500);
+</script>
+</body>
+</html>
